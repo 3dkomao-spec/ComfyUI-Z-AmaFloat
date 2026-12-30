@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """L1-only descriptors for AmaFloat torch 0.3.0. No global patches."""
 from types import SimpleNamespace
 import logging

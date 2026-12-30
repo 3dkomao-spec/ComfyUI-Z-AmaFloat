@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """Everworld H3, 32 GiB + 64 GiB host. Shared user margin is separate."""
 G = 1 << 30
 # Seconds, board activation allowances, CUDA incremental allowances.

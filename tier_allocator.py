@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """Device tiers and capacity headroom policy derived from ComfyUI-Z-L3."""
 from __future__ import annotations
 

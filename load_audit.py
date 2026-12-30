@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """load_audit.py — v1.2.9 轻量加载阶段时间线 (默认关闭, 零开销). 与 cinfba 包同格式."""
 from __future__ import annotations
 

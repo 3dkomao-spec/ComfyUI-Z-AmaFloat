@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """H3 16 GiB only. Estimates exclude the user-specified shared margin."""
 from types import SimpleNamespace
 import logging

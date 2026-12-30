@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """H3 variable-layout AmaFloat tiered cache driven by the full Cinfba V2.1.0 scheduling chain.
 
 Keeps the official staging addresses, changes their copy sources. Cinfba's policy

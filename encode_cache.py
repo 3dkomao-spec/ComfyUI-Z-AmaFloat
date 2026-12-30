@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """encode_cache.py — v1.2.9 编码缓存 (MiniMax H3 ReferenceToVideo 条件编码).
 
 仅缓存「决定性」的 Conditioning 编码结果:

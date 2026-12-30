@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 """Scheduling policy for AmaFloat variable-length blocks.
 
 Adapted from ComfyUI-Z-Cinfba_V2.1.0_16GSched_RELEASE_20261225:

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
