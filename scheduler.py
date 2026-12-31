@@ -121,7 +121,7 @@ def _extract_prompt_shape(prompt: Any) -> tuple[Optional[float], Optional[float]
     if not isinstance(prompt, dict):
         return None, None
     duration: Optional[float] = None
-    megapixels: Optional[float] = None
+    widget_mp: Optional[float] = None
     native = []
     for node in prompt.values():
         if not isinstance(node, dict):
@@ -142,32 +142,34 @@ def _extract_prompt_shape(prompt: Any) -> tuple[Optional[float], Optional[float]
                 v = None
             if v is not None and v > 0:
                 duration = v
-        if megapixels is None and "megapixels" in inputs:
+        if widget_mp is None and "megapixels" in inputs:
             try:
                 m = float(inputs["megapixels"])
             except (TypeError, ValueError):
                 m = None
             if m is not None and m > 0:
-                megapixels = m
+                widget_mp = m
     # Native H3 uses the next 17k+5 frame grid at 24 fps. Avoid guessing
     # which latent is active in graphs with several independent sources.
+    native_mp: Optional[float] = None
     if len(native) == 1:
         def dim(key):
             value = native[0].get(key)
             if isinstance(value, list) and len(value) == 2 and value[1] == 0:
                 ref = prompt.get(str(value[0]))
-                if isinstance(ref, dict) and ref.get("class_type") == "PrimitiveInt":
-                    args = ref.get("inputs")
-                    value = args.get("value") if isinstance(args, dict) else None
+                args = ref.get("inputs") if isinstance(ref, dict) else None
+                value = args.get("value") if isinstance(args, dict) else None
             return value if type(value) is int and 0 < value <= 65536 else None
         w, h, frames = map(dim, ("width", "height", "length"))
-        if w and h and frames:
-            if duration is None:
-                duration = (frames + (5 - frames) % 17) / 24
-            if megapixels is None:
-                megapixels = w * h / 1e6
+        if w and h:
+            native_mp = w * h / 1e6
+        if w and h and frames and duration is None:
+            duration = (frames + (5 - frames) % 17) / 24
     if duration is None:
         return None, None
+    # 独立挂在工作流里的 ResolutionSelector 仍保留自己的默认值（如 0.9 MP），
+    # H3 节点实际尺寸来自 width/height 时以原生尺寸为准，避免低估激活与余量。
+    megapixels = native_mp if native_mp is not None else widget_mp
     return duration, (megapixels if megapixels is not None else _AUTO_HEADROOM_BASELINE_MEGAPIXELS)
 
 

@@ -19,6 +19,30 @@ Manages GPU and system memory for MiniMax H3 AmaFloat workflows in ComfyUI. It r
 AmaFloat Load Compressed Model → Z-L3-offload-AmaFloat → LoRA (optional) → Sampler
 ```
 
+## v1.0.6
+
+修复 16 GiB 显存档下高分辨率与只读映射兼容性问题（基于 v1.0.5，无新增节点或格式变更）。
+
+- **16 GiB 高分辨率保底修复**：`profile16.py` 的低分辨率（reduced）路径在形状超过 1344×768 后按实测锚点外推（1536×832、13 s 由 7.89 → 9.60 GiB，实测需求 9.856 GiB），并收紧到实测锚点，使采样可用显存贴近 1.4 GiB 保底、同时保留 2 块 L1；1664×928 及以上单 pass 会在预检被拒绝，需 1080P 专用双采或更大显存档位。
+
+- **主机内存保底**：`tiers.py` 的 16 GiB 主机内存下限随形状放大（`ws = 4.5/7.5 GiB ×(mp/1.032192)²`，>1344×768 另加 0.5 GiB），避免 1536×832 等较大形状在采样期间把系统可用内存压到 6 GiB 以下。
+- **分辨率识别修复**：`scheduler.py` 的 `_extract_prompt_shape` 优先使用 H3 原生 `width`/`height`（支持 `easy int` 等整型 `value` 节点），仅在无法解析原生尺寸时才回退 `ResolutionSelector.megapixels`。
+
+- **只读 mmap 告警静默**：`h3_file.py` 保持 `ACCESS_READ` 零拷贝映射，仅在 `torch.frombuffer` 一行内过滤 PyTorch 的 “buffer is not writable” UserWarning；不克隆张量、不修改全局 warnings 过滤器。
+
+- **兼容性建议**：分辨率保持在 1344×768 / 1376×768 及以下最稳；1504×832、1536×832 属 16 GiB 边缘档（可用但较慢）。
+
+Fixes for 16 GiB cards on higher resolutions and read-only mapping compatibility (on top of v1.0.5, no new nodes or format changes).
+
+- **16 GiB high-resolution margin fix**: the reduced-pass predictor in `profile16.py` now extrapolates above 1344x768 from measured anchors (1536x832 at 13 s: 7.89 → 9.60 GiB, measured 9.856 GiB) so free VRAM sits near the 1.4 GiB margin while two L1 blocks stay resident; 1664x928 and above are rejected at preflight for single-pass 16 GiB runs.
+
+- **Host RAM floor**: the 16 GiB host-memory floor in `tiers.py` now scales with shape (`ws = 4.5/7.5 GiB ×(mp/1.032192)²`, plus 0.5 GiB above 1344x768), so larger shapes such as 1536x832 keep at least ~6 GiB of system RAM available during sampling.
+- **Resolution detection fix**: `_extract_prompt_shape` in `scheduler.py` now prefers the H3 node’s native `width`/`height` (including `easy int`-style integer `value` sources) and falls back to `ResolutionSelector.megapixels` only when native dimensions cannot be resolved.
+
+- **Read-only mmap warning**: `h3_file.py` keeps the `ACCESS_READ` zero-copy mapping and filters the PyTorch “buffer is not writable” UserWarning only around `torch.frombuffer`; tensors are not cloned and the global warnings filters are left untouched.
+
+Recommended resolutions on 16 GiB remain 1344x768 / 1376x768 and below; 1504x832 and 1536x832 work as edge cases with reduced L1 residency.
+
 ## v1.0.5
 
 新增 16 GiB 显存、64 GiB 内存档的 1080P 15 秒双采调度。磁盘直读可能增加等待时间，实际余量随工作流变化，无法保证永不 OOM。

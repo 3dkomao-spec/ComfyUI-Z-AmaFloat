@@ -2,7 +2,9 @@
 # ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
 import threading
 import torch, mmap, json, os
+import warnings
 from types import SimpleNamespace
+_WARN_LOCK=threading.Lock()
 class H3File:
     def __init__(self,path,**kwargs):
         with open(path,'rb') as f:
@@ -31,7 +33,9 @@ class H3File:
         d=self.header[k]
         s,t=d['data_offsets']
         dt={'U8':torch.uint8,'BF16':torch.bfloat16,'F32':torch.float32,'F16':torch.float16,'I32':torch.int32,'I64':torch.int64}[d['dtype']]
-        result=torch.frombuffer(self.mapping,offset=self.base+s,count=t-s,dtype=torch.uint8).view(dt).reshape(d['shape'])
+        with _WARN_LOCK, warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"The given buffer is not writable", category=UserWarning)
+            result=torch.frombuffer(self.mapping,offset=self.base+s,count=t-s,dtype=torch.uint8).view(dt).reshape(d['shape'])
 
         if k.startswith("amaf::blocks.") and dt==torch.uint8:
             result._amaf_source=(self,self.base+s,t-s)

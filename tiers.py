@@ -1080,7 +1080,16 @@ class Cache:
             ram_floor_b = max(ram_floor_b, int(available_ram * 0.20))
         if is_16g and self.dynamic and self.ram_gb == 0:
             # Allow for host workspace during sampling, after L2 admission.
-            ram_floor_b = max(ram_floor_b, int((10.5 if self.pass_count == 1 else 13.5) * G))
+            # Workspace grows with token area (host staging in the 16 GiB grouped
+            # path): 13 s @1344x768 measures ~4.5 GiB pass 1 / ~7.5 GiB pass 2,
+            # 13 s @1536x832 measures ~7.1 GiB in pass 1. Scale it quadratically
+            # so 6 GiB of system RAM stays free after the workspace.
+            _dur, _mp = sch._current_prompt_shape()
+            _big = bool(_mp and _mp > 1.032192)
+            _scale = (_mp / 1.032192) ** 2 if _big else 1.0
+            _ws = (4.5 if self.pass_count == 1 else 7.5) * _scale
+            _keep = 6.5 if _big else 6.0  # 0.5 GiB headroom for shapes above 1344x768
+            ram_floor_b = max(ram_floor_b, int((_keep + _ws) * G))
             if getattr(self, "_grouped16", None):
                 host_gib = hd16_plan[2] if hd16_plan else (14 if self.pass_count == 1 else 18)
                 ram_floor_b = max(ram_floor_b, round(host_gib * G))

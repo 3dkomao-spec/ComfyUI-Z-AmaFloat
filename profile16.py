@@ -61,10 +61,23 @@ def hd15_plan(seconds, mp, stage, reduced):
     return {1: (0, 11.0, 14.0), 2: (1, 9.65, 14.5)}.get(stage)
 
 
+_LOW_ANCHOR_MP = 1.032192   # 1344x768, calibrated by upstream (15 s -> 7.35 GiB)
+_LOW_ANCHOR_S = 13.0
+_LOW_ANCHOR_GIB = 7.75      # measured 13 s @1344x768 working set on 16 GiB (7.73-7.8)
+
+
 def predict16(seconds, mp, stage, reduced, previous, grouped=False):
     ratio = seconds * mp / (15 * 1.032192)
     low = reduced and stage == 1
     demand = (7.35 if low else 8.85) * ratio
+    if reduced and not grouped and low and mp > 0:
+        # Measured 13 s working set: 1344x768 ~ 7.73-7.8 GiB, 1536x832 = 9.856 GiB.
+        # The linear area curve 7.75 * (mp/1.032192) gives 9.66 GiB there, which
+        # leaves the 1.4 GiB shared margin intact and lets the planner keep two
+        # L1 blocks instead of one (free VRAM then sits near the margin rather
+        # than ~2-3 GiB above it). Use it instead of the 7.35*ratio curve (7.89).
+        shape = mp / _LOW_ANCHOR_MP
+        demand = max(demand, _LOW_ANCHOR_GIB * (seconds / _LOW_ANCHOR_S) * shape)
     if reduced and stage == 2:
         demand = max(demand, previous + 1.5 * ratio)
     if reduced and not grouped and stage in (1, 2) and abs(mp-1.032192)<1e-6:
