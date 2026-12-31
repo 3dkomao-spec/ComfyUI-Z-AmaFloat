@@ -1,23 +1,60 @@
 # ComfyUI-Z-AmaFloat
 
-[下载正式版 · Download](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/latest) · [中文指南](docs/guide-zh.md) · [AmaFloat](https://github.com/AmaLS367/AmaFloat)
+[下载 v1.1.0 · Download](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/download/v1.1.0/ComfyUI-Z-AmaFloat_v1.1.0.zip) · [中文指南](docs/guide-zh.md) · [版本记录 · Releases](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases) · [AmaFloat](https://github.com/AmaLS367/AmaFloat)
 
-为 ComfyUI 的 MiniMax H3 AmaFloat 工作流分配显存和系统内存。节点按需从原模型直读权重，无需额外的 L3 缓存文件，帮助降低 OOM 风险，给其他程序留出空间。
+为 **MiniMax H3** 视频工作流分配 AmaFloat 模型权重。插件优先把模型块放入显存（L1），再利用系统内存（L2）缓存其余块。只有未缓存的部分才从原模型文件（L3）按需读取，无需另建磁盘缓存。
 
-Manages GPU and system memory for MiniMax H3 AmaFloat workflows in ComfyUI. It reads weights directly from the model without a separate L3 cache file, helping reduce out-of-memory errors and leave room for other apps.
+A ComfyUI plugin for **MiniMax H3** video workflows. It keeps AmaFloat weights in VRAM (L1) and system RAM (L2), then reads any remaining blocks directly from the model file (L3). No separate disk cache is required.
+
+> [!IMPORTANT]
+> **旧工作流升级**　只有 `L2_slabs_max = 0` 表示自动。保存的 `26` 现在限制为最多 26 块。要恢复自动分配，请改为 `0` 并保存工作流。
+>
+> **Upgrading**　Only `0` enables automatic L2 sizing. A saved value of `26` now caps the cache at 26 blocks. Set it to `0` and save the workflow to use automatic sizing.
 
 ## 安装与连接 · Quick start
 
-1. 保留官方 AmaFloat 插件，将发布包中的 `ComfyUI-Z-AmaFloat` 文件夹解压到 `ComfyUI/custom_nodes/`，重启 ComfyUI。  
-   Keep the official AmaFloat plugin installed. Extract the plugin folder into `ComfyUI/custom_nodes/` and restart ComfyUI.
-2. 选择 `.amaf.safetensors` 模型，官方加载器设置 `budget_mb=0`、`host_streaming=off`。  
-   Select an `.amaf.safetensors` model and set `budget_mb=0` and `host_streaming=off` on the official loader.
-3. 按下图连接，先用默认自动调度。  
-   Connect the nodes in this order and start with automatic scheduling.
+1. 先安装官方 **ComfyUI-AmaFloat**，确认能加载 H3 的 `.amaf.safetensors` 模型。
+   Install the official **ComfyUI-AmaFloat** plugin and confirm that its loader can open your H3 `.amaf.safetensors` model.
+2. 将发布包中的 `ComfyUI-Z-AmaFloat` 文件夹放入 `ComfyUI/custom_nodes/`。升级时把旧版备份到该目录之外，重启 ComfyUI 并刷新浏览器。
+   Extract the plugin folder into `ComfyUI/custom_nodes/`. Keep backups outside that directory. Restart ComfyUI and refresh the browser.
+3. 在官方加载器设置 `budget_mb = 0`、`host_streaming = off`。将调度节点放在加载器之后、LoRA 之前。
+   Set `budget_mb = 0` and `host_streaming = off` on the official loader. Place the scheduler before any LoRA nodes.
 
 ```text
 AmaFloat Load Compressed Model → Z-L3-offload-AmaFloat → LoRA (optional) → Sampler
 ```
+
+**依赖 · Dependencies**
+本插件使用 ComfyUI 环境中的 `torch` 和 `psutil`。官方加载器负责安装 `amafloat-torch`。`pynvml` 仅用于可选监控，无需为本插件单独安装依赖。
+This plugin uses ComfyUI’s `torch` and `psutil`. The official loader supplies `amafloat-torch`. The optional `pynvml` module adds telemetry. There is no separate requirements file for this plugin.
+
+## 常用设置 · Settings
+
+| 参数 · Setting | 默认值 · Default | 用途 · Behavior |
+|---|---|---|
+| `ram_cache_gb` | 0 | 0 自动，−1 关闭 L2，正数限制 GiB。 / Auto, −1 to disable L2, positive values cap GiB. |
+| `L2_slabs_max` | 0 | 0 自动，正整数限制块数。 / Auto or a positive block limit. |
+| `L1_reuse_blocks` | 0 | H3 双采间自动复用显存块，−1 关闭。 / Reuse VRAM blocks between H3 passes. −1 disables reuse. |
+| `VRAM Reserve (GiB)` | 1.4 | 系统和预览共用的空闲显存目标。 / Target free VRAM shared by the system and previews. |
+| `Duration (s)` | 0 | 自动读取 H3 时长，手动值只影响预算。 / Read the H3 duration automatically. Overrides only affect memory planning. |
+
+## v1.1.0 · 二采缓存复用 / Second-pass cache reuse
+
+
+当一采结束后全部模型块仍在显存和内存中，二采会先检查能否直接复用。若释放一两块只会让 L3 读取缓冲区占用近似的内存，新版优先保留这些块。各档基础内存下限和新分配门槛保持不变。余量不足时仍会使用 L3。
+
+If all blocks are already in VRAM or RAM, the second pass can keep one or two cached blocks that would otherwise be replaced by similarly sized disk buffers. Existing memory floors and new allocation limits still apply. L3 remains available when memory is tight.
+
+| CPU 调度回放 · Scheduler replay | L1 | L2 | L3 |
+|---|---:|---:|---:|
+| v1.0.9 | 19 | 29 | 2 |
+| v1.1.0 | 19 | 31 | 0 |
+
+以上使用 32 GiB 档、1536×832、13 秒任务的内存读数回放。结果反映分配决策，未测量新版的实卡速度或峰值内存。
+The replay used memory readings from a 1536×832, 13-second job on the 32 GiB profile. These are scheduling decisions. GPU performance and peak memory were not measured for this release.
+
+<details>
+<summary>历史版本 · Previous versions</summary>
 
 ## v1.0.9
 
@@ -68,6 +105,8 @@ Recommended resolutions on 16 GiB remain 1344x768 / 1376x768 and below; 1504x832
 新增 16 GiB 显存、64 GiB 内存档的 1080P 15 秒双采调度。磁盘直读可能增加等待时间，实际余量随工作流变化，无法保证永不 OOM。
 
 Adds stage-specific scheduling for 15-second 1080p runs on 16 GiB GPUs with 64 GiB RAM. Disk reads can add latency. Available memory varies by workflow, and OOM remains possible.
+
+</details>
 
 ## 引用与开源规则 · Attribution & license
 

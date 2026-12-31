@@ -4,7 +4,7 @@ title: "ComfyUI-Z-AmaFloat"
 type: software
 authors:
   - name: "ComfyUI-Z-AmaFloat contributors"
-version: "1.0.9"
+version: "1.1.0"
 license: Apache-2.0
 repository-code: "https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat"
-url: "https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/tag/v1.0.9"
+url: "https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/tag/v1.1.0"

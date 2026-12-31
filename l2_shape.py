@@ -29,6 +29,35 @@ def native_shape(cache):
     return seconds, mp
 
 
+def retention_floor(cache, parked, available, floor, minimum, ring_floor):
+    """Keep a complete second pass when spilling would buy only ring slots.
+
+    This threshold applies only to parked blocks, never to fresh allocations.
+    The streaming workspace includes the disk ring. Credit at most two real
+    slabs and never lower the tier minimum or the live ring safety threshold.
+    """
+    if (cache.pass_count != 2 or not cache.disk or not parked or
+            cache.l2_max != 0 or cache.ram_gb != 0 or not cache.dynamic or
+            available >= floor or cache.n_buffers < 2):
+        return floor
+    resident = cache.gpu.keys() | cache.ram.keys()
+    if set(range(len(cache.sizes))) - resident - parked.keys():
+        return floor
+    credit = 0
+    for idx in sorted(parked.keys() - resident, reverse=True)[:2]:
+        credit += min(cache.sizes[idx], parked[idx].numel())
+        if available + credit >= floor:
+            break
+    keep = max(minimum, sch.PARK_AVAILABLE_FLOOR,
+               ring_floor + max(cache.sizes) * cache.n_buffers, floor - credit)
+    if available < keep:
+        return floor
+    log.info("[L2-shape] full coverage pass=2 L1=%d L2=%d available=%.3f "
+             "retain=%.3f admission=%.3f GiB", len(cache.gpu),
+             len(cache.sizes)-len(cache.gpu), available/G, keep/G, floor/G)
+    return keep
+
+
 def admission(cache, parked, available, original, seconds, mp):
     # 13s reference workspace includes streaming. Use max, never sum the
     # full ring and that estimate. Keep the original admission as a lower bound.

@@ -1165,7 +1165,7 @@ class Cache:
         if (self.vram_tier in ("12g", "16g", "24g", "32g") and self.dynamic and self.ram_gb == 0
                 and self.system_ram_mode == "auto" and self.pass_count in (1, 2)
                 and self.l2_max == 0 and n):
-            from .l2_shape import native_shape, admission
+            from .l2_shape import native_shape, admission, retention_floor
             shape = native_shape(self)
             if shape:
                 # A cold 12G pass cannot recover VRAM by demoting any more
@@ -1188,10 +1188,17 @@ class Cache:
                 for idx in set(parked).intersection(self.gpu.keys() | self.ram.keys()):
                     parked.pop(idx)
                 available_ram = psutil.virtual_memory().available
+                minimum = ram_floor_b
+                if self.vram_tier in ("12g", "24g"):
+                    from .profiles768 import TABLE
+                    minimum = max(minimum, round(TABLE[self.vram_tier][2][self.pass_count-1]*G))
                 ram_floor_b, ring_floor = admission(self, parked, available_ram, ram_floor_b, *shape)
+                keep_floor = retention_floor(self, parked, available_ram, ram_floor_b, minimum, ring_floor)
                 for idx in sorted(parked, reverse=True):
-                    if psutil.virtual_memory().available >= ram_floor_b:
+                    if psutil.virtual_memory().available >= keep_floor:
                         break
+                    # Any eviction breaks coverage. Restore the streaming floor.
+                    keep_floor = ram_floor_b
                     parked.pop(idx)
                 available_ram = psutil.virtual_memory().available
                 # Like the existing 16G path, let L3 use the reserved slots.

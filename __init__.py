@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
-__version__ = "1.0.9"
+__version__ = "1.1.0"
 from .tiers import Cache
 from .model_blocks import ModelBlocks
 
