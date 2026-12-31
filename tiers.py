@@ -49,7 +49,7 @@ class Cache:
         self.l2_max = int(opts.get("l2_slabs_max", 0))
         self.unload_te = bool(opts.get("unload_te", True))
         self.unload_vae = bool(opts.get("unload_vae", True))
-        self.log_stats = bool(opts.get("log_stats", True))
+        self.log_stats = bool(opts.get("log_stats", False))
         self.free_vram_after_sampling = bool(opts.get("free_vram_after_sampling", True))
 
         ids = {int(e.name.split(".")[1]) for e in cm.entries if getattr(e,"name","").startswith("blocks.")}

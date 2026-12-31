@@ -1,6 +1,6 @@
 # ComfyUI-Z-AmaFloat
 
-[下载 v1.1.0 · Download](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/download/v1.1.0/ComfyUI-Z-AmaFloat_v1.1.0.zip) · [中文指南](docs/guide-zh.md) · [版本记录 · Releases](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases) · [AmaFloat](https://github.com/AmaLS367/AmaFloat)
+[下载 v1.1.1 · Download](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases/download/v1.1.1/ComfyUI-Z-AmaFloat_v1.1.1.zip) · [中文指南](docs/guide-zh.md) · [版本记录 · Releases](https://github.com/3dkomao-spec/ComfyUI-Z-AmaFloat/releases) · [AmaFloat](https://github.com/AmaLS367/AmaFloat)
 
 为 **MiniMax H3** 视频工作流分配 AmaFloat 模型权重。插件优先把模型块放入显存（L1），再利用系统内存（L2）缓存其余块。只有未缓存的部分才从原模型文件（L3）按需读取，无需另建磁盘缓存。
 
@@ -37,6 +37,16 @@ This plugin uses ComfyUI’s `torch` and `psutil`. The official loader supplies 
 | `L1_reuse_blocks` | 0 | H3 双采间自动复用显存块，−1 关闭。 / Reuse VRAM blocks between H3 passes. −1 disables reuse. |
 | `VRAM Reserve (GiB)` | 1.4 | 系统和预览共用的空闲显存目标。 / Target free VRAM shared by the system and previews. |
 | `Duration (s)` | 0 | 自动读取 H3 时长，手动值只影响预算。 / Read the H3 duration automatically. Overrides only affect memory planning. |
+
+## v1.1.1 · 默认关闭详细日志 / Detailed logging off by default
+
+新建节点默认关闭 `log_stats`，采样时不再每两秒输出 `live pass` 显存和 PCIe 收发速率。显存峰值监测、采样前检查和自动调度保持启用。分配摘要、警告和错误仍会显示。
+
+**已有工作流** 会保留保存的开关值。如果仍看到 `live pass`，请关闭 `log_stats` 并保存工作流。需要排查问题时可随时重新开启。
+
+New nodes default to `log_stats = false`. This stops the periodic `live pass` VRAM and PCIe throughput messages. Peak memory tracking, preflight checks and automatic scheduling remain active. Allocation summaries, warnings and errors are still shown.
+
+**Existing workflows** keep their saved setting. If you still see `live pass`, turn off `log_stats` and save the workflow. Turn it back on for diagnostics.
 
 ## v1.1.0 · 二采缓存复用 / Second-pass cache reuse
 

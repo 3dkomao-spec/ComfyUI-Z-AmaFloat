@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 from .tiers import Cache
 from .model_blocks import ModelBlocks
 
@@ -107,10 +107,10 @@ class L3AmaFloat:
                 "log_stats": (
                     "BOOLEAN",
                     {
-                        "default": True,
+                        "default": False,
                         "tooltip": (
-                                     "Log memory use, L2 cache, L3 buffers and sampling statistics. Pinned RAM is included in host memory."
-                                     "\n中文简注：在控制台记录内存用量、L2 缓存、L3 缓冲区和采样统计。主机内存已包含锁页内存，无需重复相加。"
+                                     "Off by default. Enable for detailed memory statistics and periodic VRAM and PCIe logs. Memory checks and scheduling stay active when off."
+                                     "\n中文简注：默认关闭。开启后显示详细内存统计，并定期输出显存用量和 PCIe 收发速率。关闭不影响显存检查和自动调度。"
                                    ),
                     },
                 ),
@@ -230,7 +230,7 @@ class L3AmaFloat:
         l2_slabs_max: int = 0,
         n_buffers: int = 4,
         free_vram_after_sampling: bool = True,
-        log_stats: bool = True,
+        log_stats: bool = False,
         unload_te: bool = True,
         unload_vae: bool = True,
         capacity_auto: bool = True,
