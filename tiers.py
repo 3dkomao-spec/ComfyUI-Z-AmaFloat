@@ -38,7 +38,7 @@ class Cache:
         self.dynamic = bool(opts.get("dynamic_alloc", True))
         self.capacity_auto = bool(opts.get("capacity_auto", True))
         self.cooperative = bool(opts.get("cooperative_schedule", True))
-        self.system_ram_mode = opts.get("system_ram_mode", "auto")
+        self.system_ram_mode = "auto"  # Always use automatic host scheduling.
         self.vram_headroom_gb = float(opts.get("vram_headroom_gb", 0.0))
         if not 0 <= self.vram_headroom_gb <= 256:
             raise ValueError("vram_headroom_gb must be between 0 and 256 GiB")
@@ -46,7 +46,7 @@ class Cache:
         if not 0 <= self.peak_free_vram_gb <= 32:
             raise ValueError("peak_free_vram_gb must be between 0 and 32 GiB")
         self.l1_max = int(opts.get("l1_slabs_max", 0))
-        self.l2_max = int(opts.get("l2_slabs_max", 26))
+        self.l2_max = int(opts.get("l2_slabs_max", 0))
         self.unload_te = bool(opts.get("unload_te", True))
         self.unload_vae = bool(opts.get("unload_vae", True))
         self.log_stats = bool(opts.get("log_stats", True))
@@ -167,7 +167,7 @@ class Cache:
     def _local32(self):
         return (self.vram_tier == "32g" and self.dynamic and self.capacity_auto
                 and not self.vram_headroom_gb and self.system_ram_mode == "auto"
-                and self.ram_gb == 0 and self.l2_max in (0,26)
+                and self.ram_gb == 0 and self.l2_max == 0
                 and getattr(self,"_profile_key",None) and self._profile_key[4]
                 and ((abs(self._profile_key[2]-1.032192)<1e-6 and 5 <= self._profile_key[1] <= 15)
                      or (abs(self._profile_key[2]-2.08896)<1e-6 and 5 <= self._profile_key[1] <= 362/24))
@@ -307,7 +307,7 @@ class Cache:
             if (park and not cross and self._held and self.vram_tier == "16g"
                     and self.pass_count == 1 and self.ram and self.capacity_auto
                     and self.ram_gb == 0 and self.system_ram_mode == "auto"
-                    and self.l2_max in (0, 26) and self.l1_reuse_blocks == 0
+                    and self.l2_max == 0 and self.l1_reuse_blocks == 0
                     and os.getenv("AMAF_L2_REUSE", "1") == "1"
                     and not os.getenv("L3_SESSION_POOL_GB", "").strip()):
                 with self.guard:
@@ -339,7 +339,7 @@ class Cache:
                     # parked slabs instead of trimming to the legacy 12 GiB idle line.
                     if (limit > 0 and self.pass_count == 1 and merged and self.dynamic and self.ram_gb == 0
                             and self.capacity_auto and self.system_ram_mode == "auto"
-                            and self.l2_max in (0, 26) and self.disk and (self.vram_tier == "16g" or self._local32())
+                            and self.l2_max == 0 and self.disk and (self.vram_tier == "16g" or self._local32())
                             and os.getenv("AMAF_L2_REUSE", "1") == "1"):
                         try:
                             from .profile16 import extra_parked_slabs
@@ -721,6 +721,7 @@ class Cache:
         small = None
         self._small768=False
         board_delta = 0
+        intermediate_board_gate = False
         hd32 = False
         hd16_plan = None
         if self.vram_headroom_gb > 0:
@@ -778,6 +779,24 @@ class Cache:
                     board_delta = max(0,round((physical-effective_headroom)*G))
                 logger.info("[Dev32] physical=%.2f cuda=%.2f delta=%.2f GiB before shared margin",
                             physical,effective_headroom,board_delta/G)
+            elif (self.vram_tier == "32g" and h3_auto and reduced and stage in (1, 2)
+                  and self.system_ram_mode == "auto" and self.l2_max == 0
+                  and duration and 5 <= duration <= 362/24 and mp
+                  and 1.032193 < mp < 2.088959 and 60*G <= psutil.virtual_memory().total <= 68*G):
+                # When the CUDA allocation budget cannot cover a physical
+                # estimate, apply the HD dual gate. Keep the full physical
+                # requirement and the shared margin on the board.
+                from . import profile32
+                raw = torch.cuda.mem_get_info(dev)[0]
+                board = profile32.board_free(dev)
+                physical = effective_headroom
+                if board is not None and raw < (physical + self.peak_free_vram_gb)*G <= board:
+                    _, increment = profile32.hd_predict(duration, stage)
+                    effective_headroom = min(physical, max(observed, increment))
+                    board_delta = max(0, round((physical-effective_headroom)*G))
+                    intermediate_board_gate = board_delta > 0
+                    logger.info("[L2-shape] dual gate board=%.3f cuda=%.3f physical=%.3f incremental=%.3f",
+                                board/G, raw/G, physical, effective_headroom)
             if profile and self.capacity_auto and self.system_ram_mode=="auto" and self.ram_gb==0 and self.vram_tier in ("12g","24g"):
                 from .profiles768 import policy,available as read_board
                 small=policy(self.vram_tier,duration,mp,stage,reduced)
@@ -805,7 +824,7 @@ class Cache:
                 self._grouped16 = install(self.cm.root) if duration * mp > 18 else []
                 effective_headroom = max(observed, predict16(duration, mp, stage, reduced, self._first_demand, bool(self._grouped16)))
                 if (self._grouped16 and h3_auto and self.cooperative and self.disk
-                        and self.system_ram_mode == "auto" and self.l2_max in (0,26)
+                        and self.system_ram_mode == "auto" and self.l2_max == 0
                         and not self.l1_max and self.n_buffers == 4
                         and 60*G <= psutil.virtual_memory().total <= 68*G):
                     from .profile16 import hd15_plan
@@ -881,6 +900,9 @@ class Cache:
             if not board_delta:
                 return value
             board = profile32.board_free(dev)
+            if intermediate_board_gate and board is None:
+                # Without independent telemetry revert to the full CUDA gate.
+                return max(0, value - board_delta)
             return max(0,min(value,(value if board is None else board)-board_delta-decode_b))
         if small or board_delta:
             vram_free_b = guarded(vram_free_b-gpu_bytes)+gpu_bytes
@@ -1036,7 +1058,7 @@ class Cache:
         # --- L2: one-shot ACTIVE + PARKED + NEW slab-set plan ---
         initial_cap, final_cap = sch._resolve_l2_cap(dev, profile, self.l2_max,
                                                      h3_auto, self.vram_tier)
-        if self.dynamic and self.l2_max in (0,26):
+        if self.dynamic and self.l2_max == 0:
             initial_cap = final_cap = n
         available_ram = psutil.virtual_memory().available
         second_ring_floor = None
@@ -1049,7 +1071,7 @@ class Cache:
                     ram_floor_b+=max(sizes)*self.n_buffers
                 self._audit_l2("admission_input", parked)
                 if (self.pass_count == 2 and self.disk
-                        and self.l2_max in (0, 26)):
+                        and self.l2_max == 0):
                     if audit12:
                         compare_l2(self, sch, sizes, parked, available_ram,
                                    max(ram_floor_b, int(available_ram * .20)), final_cap)
@@ -1094,7 +1116,7 @@ class Cache:
                 host_gib = hd16_plan[2] if hd16_plan else (14 if self.pass_count == 1 else 18)
                 ram_floor_b = max(ram_floor_b, round(host_gib * G))
             elif (self.pass_count == 2 and self.system_ram_mode == "auto"
-                  and self.capacity_auto and self.l2_max in (0,26) and self.disk
+                  and self.capacity_auto and self.l2_max == 0 and self.disk
                   and self._profile_key and self._profile_key[4]
                   and abs(self._profile_key[2]-1.032192)<1e-6
                   and 15*G <= torch.cuda.get_device_properties(dev).total_memory <= 17*G
@@ -1140,6 +1162,41 @@ class Cache:
                 deficit -= parked.pop(idx).numel()
             available_ram = psutil.virtual_memory().available
             logger.info("[Dev32] second RAM admission %.2f GiB",ram_floor_b/G)
+        if (self.vram_tier in ("12g", "16g", "24g", "32g") and self.dynamic and self.ram_gb == 0
+                and self.system_ram_mode == "auto" and self.pass_count in (1, 2)
+                and self.l2_max == 0 and n):
+            from .l2_shape import native_shape, admission
+            shape = native_shape(self)
+            if shape:
+                # A cold 12G pass cannot recover VRAM by demoting any more
+                # blocks. Confirm persistent CUDA pressure before filling L2.
+                if (self.vram_tier == "12g" and self.disk and not small
+                        and not self.vram_headroom_gb and not self.gpu and not self.ram
+                        and not parked and not self._pending and not self._held
+                        and torch.cuda.mem_get_info(dev)[0] - decode_b < eff_headroom_b):
+                    torch.cuda.synchronize(dev)
+                    with torch.cuda.device(dev):
+                        torch.cuda.empty_cache()
+                    free_cuda = max(0, torch.cuda.mem_get_info(dev)[0] - decode_b)
+                    if free_cuda < eff_headroom_b:
+                        raise RuntimeError(
+                            f"Z-AmaFloat 12G: pass {self.pass_count} stopped before L2, "
+                            f"usable VRAM {free_cuda/G:.2f} GiB below floor "
+                            f"{eff_headroom_b/G:.2f} GiB with L1=0. "
+                            "Reduce duration or resolution.")
+                # Release duplicate parked copies before counting reusable L2.
+                for idx in set(parked).intersection(self.gpu.keys() | self.ram.keys()):
+                    parked.pop(idx)
+                available_ram = psutil.virtual_memory().available
+                ram_floor_b, ring_floor = admission(self, parked, available_ram, ram_floor_b, *shape)
+                for idx in sorted(parked, reverse=True):
+                    if psutil.virtual_memory().available >= ram_floor_b:
+                        break
+                    parked.pop(idx)
+                available_ram = psutil.virtual_memory().available
+                # Like the existing 16G path, let L3 use the reserved slots.
+                if self.disk:
+                    second_ring_floor = ring_floor
         # Reserve host workspace at admission, but allow the bounded L3 ring
         # to spend part of it. Direct mmap would fault every missing slab.
         self.ram_floor = (max(8 * G, int(available_ram * .20))

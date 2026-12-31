@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ComfyUI-Z-AmaFloat contributors, 2026. Added or modified for AmaFloat model streaming and scheduling. See NOTICE for upstream credits.
-__version__ = "1.0.6"
+__version__ = "1.0.9"
 from .tiers import Cache
 from .model_blocks import ModelBlocks
 
@@ -26,11 +26,19 @@ class L3AmaFloat:
         install()
         inputs = {
             "required": {
-                "model": ("MODEL",),
+                "model": ("MODEL", {"tooltip": (
+                                                 "Connect the AmaFloat loader output here. Set budget_mb to 0 and host_streaming to off. Apply LoRAs after this node."
+                                                 "\n中文简注：连接 AmaFloat 加载器的模型输出。将 budget_mb 设为 0，关闭 host_streaming。LoRA 接在本节点之后。"
+                                               )}),
                 "peak_free_vram_gb": ("FLOAT", {
-            "default": 1.4, "min": 0.0, "max": 32.0, "step": 0.1,
-            "tooltip": "总保底显存（GiB），默认 1.4。系统和预览共用，不另加预留。调大可减少 L1，调至 0 仍执行采样前检查。实际空闲量随运行负载变化。"
-        }),
+                    "default": 1.4, "min": 0.0, "max": 32.0, "step": 0.1,
+                    "tooltip": (
+                        (
+                          "Target free VRAM during sampling. The system and previews share this reserve (default 1.4 GiB). A larger reserve leaves less room for L1. At 0, memory checks still run."
+                          "\n中文简注：采样时希望保留的空闲显存，默认 1.4 GiB，由系统和预览共用。调高会减少 L1 可用空间。设为 0 仍检查显存。"
+                        )
+                    ),
+                }),
                 "ram_cache_gb": (
                     "FLOAT",
                     {
@@ -39,10 +47,10 @@ class L3AmaFloat:
                         "max": 120.0,
                         "step": 1.0,
                         "tooltip": (
-                            "L2 RAM cache budget in GB (keeps blocks off disk). "
-                            "0 = automatic: prioritize keeping 8 GiB of system RAM available; "
-                            "-1 = disable L2 (pure VRAM+disk); a positive number = fixed GB. "
-                            "Leave some RAM for the text encoder/VAE and the OS."
+                            (
+                              "L2 cache budget in system RAM. 0 = automatic, -1 = off. A positive value sets the maximum in GiB."
+                              "\n中文简注：L2 缓存可占用的系统内存。0 自动，-1 关闭，正数指定上限（GiB）。"
+                            )
                         ),
                     },
                 ),
@@ -51,25 +59,25 @@ class L3AmaFloat:
                     {
                         "default": True,
                         "tooltip": (
-                            "ON (recommended): at run time measure the ACTUAL free VRAM and RAM and "
-                            "plan all three tiers together -- L1 blocks + L2 blocks + L3 blocks = "
-                            "total blocks. This keeps VRAM/RAM usage high while ALWAYS leaving "
-                            "headroom for activations, VAE and preview VAEs, and puts only the "
-                            "overflow on disk. OFF: use the fixed ram_cache_gb budget (legacy)."
+                            (
+                              "On by default. Adjusts how many blocks use VRAM (L1), RAM (L2) and disk (L3) based on available memory. Turn off to skip dynamic planning."
+                              "\n中文简注：默认开启。根据可用显存和内存分配 L1 显存块、L2 内存块和 L3 磁盘块。关闭后跳过动态规划。"
+                            )
                         ),
                     },
                 ),
                 "l2_slabs_max": (
                     "INT",
                     {
-                        "default": 26,
+                        "default": 0,
                         "min": 0,
                         "max": 999,
                         "step": 1,
                         "tooltip": (
-                            "Default 26 or auto 0 uses the available RAM byte budget. Prioritizes "
-                            "8 GiB of available RAM. Other positive values set a hard ceiling. "
-                            "Only used by dynamic_alloc."
+                            (
+                              "Maximum blocks kept in system RAM. Only 0 (default) is automatic. A positive value such as 26 allows at most that many blocks."
+                              "\n中文简注：L2 内存缓存块数上限。默认 0，只有 0 表示自动。正整数指定上限，例如 26 表示最多缓存 26 块。"
+                            )
                         ),
                     },
                 ),
@@ -80,21 +88,30 @@ class L3AmaFloat:
                         "min": 3,
                         "max": 16,
                         "step": 1,
-                        "tooltip": "L3 disk-spill rotating pinned buffers. Each = one block slab. Must be >= 3.",
+                        "tooltip": (
+                                     "Number of buffers for reading L3 blocks from disk. Each holds one block in RAM. More buffers use more RAM. Default 4, minimum 3."
+                                     "\n中文简注：从磁盘读取 L3 数据时使用的缓冲区数量。每个缓冲区占用一块内存，数量越多，内存占用越高。默认 4，最少 3。"
+                                   ),
                     },
                 ),
                 "free_vram_after_sampling": (
                     "BOOLEAN",
                     {
                         "default": True,
-                        "tooltip": "Release L1 after sampling, subject to temporary cross-pass reuse.",
+                        "tooltip": (
+                                     "Release L1 blocks after sampling. H3 SelfLift can retain blocks between passes. Set L1_reuse_blocks to -1 to release them after each pass."
+                                     "\n中文简注：采样结束后释放 L1 显存块。H3 SelfLift 双采可在两次采样之间保留部分块。将 L1_reuse_blocks 设为 -1 可每次释放。"
+                                   ),
                     },
                 ),
                 "log_stats": (
                     "BOOLEAN",
                     {
                         "default": True,
-                        "tooltip": "Log per-model host and pinned memory, process RSS, L2, disk buffers and sampling statistics. Pinned memory overlaps host memory.",
+                        "tooltip": (
+                                     "Log memory use, L2 cache, L3 buffers and sampling statistics. Pinned RAM is included in host memory."
+                                     "\n中文简注：在控制台记录内存用量、L2 缓存、L3 缓冲区和采样统计。主机内存已包含锁页内存，无需重复相加。"
+                                   ),
                     },
                 ),
                 "unload_te": (
@@ -102,9 +119,10 @@ class L3AmaFloat:
                     {
                         "default": True,
                         "tooltip": (
-                            "Before sampling, ask ComfyUI to release eligible text encoder VRAM "
-                            "and host buffers, including pinned RAM. OFF skips L3 requests. "
-                            "Encoding again may reload weights."
+                            (
+                              "Ask ComfyUI to release text encoder VRAM and RAM before sampling. The next encoding step may reload the model. Turning this off skips the request."
+                              "\n中文简注：采样前请求 ComfyUI 释放文本编码器占用的显存和内存。下次编码可能需要重载模型。关闭后本节点跳过该请求。"
+                            )
                         ),
                     },
                 ),
@@ -113,9 +131,10 @@ class L3AmaFloat:
                     {
                         "default": True,
                         "tooltip": (
-                            "Before sampling, ask ComfyUI to release eligible VAE VRAM and host "
-                            "buffers, including pinned RAM. OFF skips L3 requests. "
-                            "Decoding may reload weights."
+                            (
+                              "Ask ComfyUI to release VAE VRAM and RAM before sampling. Decoding may reload the VAE. Turning this off skips the request."
+                              "\n中文简注：采样前请求 ComfyUI 释放 VAE 占用的显存和内存。解码时可能需要重载 VAE。关闭后本节点跳过该请求。"
+                            )
                         ),
                     },
                 ),
@@ -124,8 +143,10 @@ class L3AmaFloat:
                     {
                         "default": True,
                         "tooltip": (
-                            "Use 12/16/24/32 GiB tiers in cooperative dynamic planning or with "
-                            "both legacy unload options enabled. Preserve manual and activation floors."
+                            (
+                              "Choose a scheduling profile based on GPU memory (12, 16, 24 or 32 GiB). Manual memory limits still apply."
+                              "\n中文简注：按显卡容量自动选择 12、16、24 或 32 GiB 调度档位。手动设置的内存限制仍然生效。"
+                            )
                         ),
                     },
                 ),
@@ -136,17 +157,20 @@ class L3AmaFloat:
                         "min": 0,
                         "max": 999,
                         "step": 1,
-                        "tooltip": "Maximum L1 resident blocks in dynamic mode. 0 = automatic. "
-                                   "The VRAM budget remains enforced.",
+                        "tooltip": (
+                                     "Maximum blocks kept in VRAM. 0 = automatic. A positive value caps the count. Available VRAM may limit it further."
+                                     "\n中文简注：L1 显存驻留块数上限。0 自动，正整数指定上限。显存不足时实际块数会更少。"
+                                   ),
                     },
                 ),
                 "cooperative_schedule": (
                     "BOOLEAN",
                     {
                         "default": True,
-                        "tooltip": "Use ComfyUI partial unloading for eligible dynamic TE/VAE weights "
-                                   "before L1 planning. Recheck available VRAM before allocation. "
-                                   "Disable to restore legacy forced handoff behavior.",
+                        "tooltip": (
+                                     "Before allocating L1, ask ComfyUI to free memory according to the TE and VAE switches. Then check available VRAM again."
+                                     "\n中文简注：分配 L1 前，按文本编码器和 VAE 的释放开关请求 ComfyUI 回收内存，再检查可用显存。"
+                                   ),
                     },
                 ),
             }
@@ -160,37 +184,27 @@ class L3AmaFloat:
             if key != "l1_slabs_max":
                 ordered[key] = value
         inputs["required"] = ordered
-        inputs["optional"] = {"system_ram_mode": (["auto", "standard", "32 GB RAM"], {
-            "default": "auto",
-            "tooltip": "auto 根据 ComfyUI 启动时的系统总内存自动选择，28–33 GiB 进入 32 GB 档。standard 沿用 RC1。32 GB RAM 仅用于 H3 自动模式，采样后可用内存目标最高 16 GiB。需启用采样后释放，RAM 缓存设为 0。"
-        })}
-        zh = {
-            "ram_cache_gb": "L2 内存预算，0 自动优先预留 8 GiB，-1 关闭。",
-            "dynamic_alloc": "开启动态规划 VRAM、RAM 和磁盘分配。",
-            "l1_slabs_max": "L1 显存驻留块数上限，0 自动。",
-            "l2_slabs_max": "默认 26 或 0 按可用内存自动预算，按实际压缩大小分配。其他正数限制块数。",
-            "n_buffers": "磁盘轮转缓冲区数量，每个缓冲区容纳一块。",
-            "free_vram_after_sampling": "双采首轮可暂留 L1，末轮释放。设置 l1_reuse_blocks=-1 可每次释放。",
-            "log_stats": "记录各模型主机缓冲、锁页内存、进程驻留、L2、磁盘缓冲和采样统计。锁页量与主机缓冲不可相加。",
-            "unload_te": "采样前回收可释放的文本编码器显存和内存（含锁页）。关闭后 L3 跳过，ComfyUI 仍可调度。再次编码可能重载。",
-            "unload_vae": "采样前回收可释放的 VAE 显存和内存（含锁页）。关闭后 L3 跳过，ComfyUI 仍可调度。解码时可能重载。",
-            "capacity_auto": "协同动态规划或旧模式双卸载时按 12/16/24/32 GiB 分档，保留手动和计算下限。",
-            "cooperative_schedule": "默认开启，动态规划前按开关请求回收显存，复测后分配 L1。",
-        }
-        for key, description in zh.items():
-            options = ordered[key][1]
-            options["tooltip"] = options.get("tooltip", "") + "\n中文简注：" + description
+        inputs["optional"] = {}
         inputs["optional"]["l1_reuse_blocks"] = ("INT", {
             "default": 0, "min": -1, "max": 65535, "step": 1,
-            "tooltip": "跨采样复用 L1 块数。0 自动，-1 关闭，正整数为上限。显存不足时自动缩减。适用于 H3 SelfLift 双采，需开启动态调度和采样后释放。"
+            "tooltip": (
+                         "Limit L1 blocks reused between H3 SelfLift passes. 0 = automatic, -1 = off, positive = maximum count. Requires dynamic allocation and VRAM release after sampling."
+                         "\n中文简注：限制 H3 SelfLift 两次采样之间复用的 L1 块数。0 自动，-1 关闭，正整数指定上限。需开启动态分配和采样后释放显存。"
+                       )
         })
         inputs["optional"]["vram_headroom_gb"] = ("FLOAT", {
             "default": 0.0, "min": 0.0, "max": 256.0, "step": 0.1,
-            "tooltip": "采样显存预算（GiB）。0 自动估算，正数手动指定，一采和二采均生效。另加一次 peak_free_vram_gb 共享余量。\n1080p（1920×1088，15 秒，32 GiB 显卡）建议使用 0 自动分阶段预测，共享余量默认 1.4 GiB。手动设 14 GiB 会覆盖分阶段预测，高分辨率有显存不足风险。"
+            "tooltip": (
+                         "VRAM budget for sampling, in GiB. 0 estimates each pass separately. A positive value sets the same budget for both passes. VRAM Reserve is added once per pass."
+                         "\n中文简注：采样计算所需的显存预算（GiB）。0 为每次采样单独估算，正数为两次采样指定相同预算。每次另加一份 VRAM Reserve 余量。"
+                       )
         })
         inputs["optional"]["duration_seconds"] = ("FLOAT", {
             "default": 0.0, "min": 0.0, "max": 150.0, "step": 0.1,
-            "tooltip": "调度时长（秒）。0 自动读取 H3。可连接秒数，正值用于预算，不修改视频长度。"
+            "tooltip": (
+                         "Video duration used for memory planning. 0 reads it from H3. Enter or connect a positive value in seconds to override the estimate without changing the video length."
+                         "\n中文简注：用于估算内存需求的视频时长。0 自动读取 H3 时长。可输入或连接正数秒值，仅影响预算，不改变视频长度。"
+                       )
         })
         inputs["hidden"] = {"unique_id": "UNIQUE_ID"}
         return inputs
@@ -213,7 +227,7 @@ class L3AmaFloat:
         model: Any,
         ram_cache_gb: float = 0.0,
         dynamic_alloc: bool = True,
-        l2_slabs_max: int = 26,
+        l2_slabs_max: int = 0,
         n_buffers: int = 4,
         free_vram_after_sampling: bool = True,
         log_stats: bool = True,
@@ -223,7 +237,7 @@ class L3AmaFloat:
         l1_slabs_max: int = 0,
         cooperative_schedule: bool = True,
         unique_id: Optional[str] = None,
-        system_ram_mode: str = "auto",
+        system_ram_mode: str = "auto",  # ignored legacy API argument
         peak_free_vram_gb: float = 1.4,
         l1_reuse_blocks: int = 0,
         vram_headroom_gb: float = 0.0,
@@ -246,7 +260,6 @@ class L3AmaFloat:
             dynamic_alloc=dynamic_alloc,
             capacity_auto=capacity_auto,
             cooperative_schedule=cooperative_schedule,
-            system_ram_mode=system_ram_mode,
             peak_free_vram_gb=peak_free_vram_gb,
             l1_reuse_blocks=l1_reuse_blocks,
             vram_headroom_gb=vram_headroom_gb,
@@ -271,9 +284,15 @@ class L3Cleanup:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {
-            "images": ("IMAGE", {"tooltip": "接解码后的图像，原样传给下游。无需连接模型。"}),
+            "images": ("IMAGE", {"tooltip": (
+                                              "Connect decoded images here. The node passes them through unchanged. No model input is needed."
+                                              "\n中文简注：连接解码后的图像。图像原样传给下游，无需连接模型。"
+                                            )}),
             "clear_when_idle": ("BOOLEAN", {"default": True,
-                "tooltip": "请求 ComfyUI 在空闲时卸载所有模型并重置执行缓存。下次生成可能需要重新加载模型。关闭时仅透传图像。"}),
+                "tooltip": (
+                             "When the queue is idle, ask ComfyUI to unload all models and clear the execution cache. The next job may reload models. Turn off to pass images through without cleanup."
+                             "\n中文简注：队列空闲时，请求 ComfyUI 卸载所有模型并清空执行缓存。下一任务可能需要重载模型。关闭后仅传递图像。"
+                           )}),
         }}
 
     CATEGORY = "L3"

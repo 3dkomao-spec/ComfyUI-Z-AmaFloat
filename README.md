@@ -19,6 +19,26 @@ Manages GPU and system memory for MiniMax H3 AmaFloat workflows in ComfyUI. It r
 AmaFloat Load Compressed Model → Z-L3-offload-AmaFloat → LoRA (optional) → Sampler
 ```
 
+## v1.0.9
+
+**升级提示** 旧工作流保存的 `L2_slabs_max=26` 现在表示最多缓存 26 块。需要自动调度时，请将它改为 `0`。新节点默认使用 `0`。
+
+- 移除 `system_ram_mode` 下拉框，系统内存调度统一使用自动模式。加载旧工作流时迁移其余参数和连线。
+- 12、16、24、32 GiB 档按分辨率、时长和采样阶段调整 L2 内存预留。1344×768 与 1920×1088 沿用原有专项策略。
+- 12 GiB 档在冷启动且无 L1 块可释放时提前复查显存。32 GiB 档在符合条件的双采场景下分别检查整卡余量和 CUDA 增量。
+- 更新中英文参数提示。升级后请重启 ComfyUI 并刷新浏览器。
+
+**验证范围** v1.0.9 通过 CPU 调度回放和工作流迁移模拟。12 GiB 容量模拟中，1504×832、1664×928、1824×1024 的 15 秒任务在可用显存 8–10 GiB 时触发保护。建议缩短时长或降低分辨率。模拟结果不代表实卡性能。
+
+**Upgrade note** A saved `L2_slabs_max=26` now caps the L2 cache at 26 blocks. Set it to `0` for automatic sizing. New nodes default to `0`.
+
+- System RAM scheduling is always automatic. The frontend removes the old `system_ram_mode` selector when loading workflows and adjusts the remaining inputs and links.
+- The 12, 16, 24 and 32 GiB profiles adjust L2 memory reserves by resolution, duration and sampling pass. Existing policies for 1344×768 and 1920×1088 are retained.
+- Cold starts on 12 GiB GPUs check available VRAM before filling L2 when there are no L1 blocks to release. Eligible 32 GiB two-pass runs check physical GPU memory and incremental CUDA demand separately.
+- Updated English and Chinese tooltips. Restart ComfyUI and refresh the browser after updating.
+
+**Validation** CPU scheduler replay and workflow migration simulations passed for v1.0.9. Simulated 12 GiB runs with 8–10 GiB available hit the VRAM guard at 1504×832, 1664×928 and 1824×1024 for 15 seconds. Try a shorter clip or a lower resolution. Simulation results do not establish hardware performance.
+
 ## v1.0.6
 
 修复 16 GiB 显存档下高分辨率与只读映射兼容性问题（基于 v1.0.5，无新增节点或格式变更）。

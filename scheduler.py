@@ -117,7 +117,7 @@ def _auto_headroom_from_shape(duration_s: float, megapixels: float = 0.9,
     return max(_AUTO_HEADROOM_MIN_GB, min(cap, rounded))
 
 
-def _extract_prompt_shape(prompt: Any) -> tuple[Optional[float], Optional[float]]:
+def _extract_prompt_shape(prompt: Any, *, l2_native=False) -> tuple[Optional[float], Optional[float]]:
     if not isinstance(prompt, dict):
         return None, None
     duration: Optional[float] = None
@@ -165,6 +165,9 @@ def _extract_prompt_shape(prompt: Any) -> tuple[Optional[float], Optional[float]
             native_mp = w * h / 1e6
         if w and h and frames and duration is None:
             duration = (frames + (5 - frames) % 17) / 24
+    if l2_native:
+        # Never substitute a disconnected selector or guessed MP for a native size.
+        return duration, native_mp
     if duration is None:
         return None, None
     # 独立挂在工作流里的 ResolutionSelector 仍保留自己的默认值（如 0.9 MP），
@@ -517,8 +520,8 @@ def _resolve_profile(dev, h3_auto):
 
 
 def _h3_coverage_enabled(dev, l2_cap):
-    """Only default and automatic L2 settings opt into the 32 GiB policy."""
-    if l2_cap not in (0, 26) or getattr(dev, "type", None) != "cuda":
+    """Only automatic L2 settings opt into the 32 GiB policy."""
+    if l2_cap != 0 or getattr(dev, "type", None) != "cuda":
         return False
     try:
         return 31 <= _hardware_vram_bytes(dev) / GB <= 33
@@ -529,7 +532,7 @@ def _h3_coverage_enabled(dev, l2_cap):
 def _resolve_l2_cap(dev, profile, l2_slabs_max, h3_auto, vram_tier):
     """Cinfba coverage / initial_cap / 16G cap rules, returning (initial_cap, final_cap)."""
     cap = max(0, int(l2_slabs_max))
-    coverage = (cap in (0, 26) if profile else h3_auto and _h3_coverage_enabled(dev, cap))
+    coverage = (cap == 0 if profile else h3_auto and _h3_coverage_enabled(dev, cap))
     initial = (profile.initial_cap if profile else 26) if coverage else cap
     if vram_tier == "16g" and initial > 20:
         initial = 20
